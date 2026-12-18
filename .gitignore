@@ -1,0 +1,10 @@
+/build*/
+/libtorch/
+/.venv/
+__pycache__/
+*.pt
+*.pth
+*.safetensors
+*.mext
+*.zip
+.DS_Store

@@ -1,0 +1,21 @@
+{
+    "uri": "extension://audacity/deformer",
+    "type": "composite",
+    "title": "DeFormer",
+    "version": "1.0.0",
+    "apiversion": 2,
+    "description": "Separate a music selection into instrument tracks using a local DeFormer checkpoint.",
+    "actions": [],
+    "contributes": {
+        "audacity.effects": [
+            {
+                "id": "DeFormerStemSeparation",
+                "title": "DeFormer Stem Separation",
+                "description": "Add the selected stems as new stereo tracks. The original track is preserved.",
+                "vendor": "DeFormer extension",
+                "group": "effect",
+                "script": "effect.js"
+            }
+        ]
+    }
+}

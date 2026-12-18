@@ -1,0 +1,92 @@
+name: Build DeFormer
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64-cpu
+            runner: ubuntu-24.04
+          - target: macos-arm64-mps
+            runner: macos-15
+            flags: -DCMAKE_OSX_ARCHITECTURES=arm64
+          - target: windows-x86_64-cpu
+            runner: windows-2022
+            flags: -A x64
+          - target: windows-x86_64-cu128
+            suffix: zip
+            runner: windows-2022
+            flags: -A x64
+
+    env:
+      PACKAGE: DeFormer-${{ matrix.target }}.${{ matrix.suffix || 'mext' }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+
+      - name: Test Audacity edit and cancellation
+        run: node --test tests/effect.test.cjs
+
+      - name: Download and verify LibTorch
+        run: cmake -DSDK=${{ matrix.target }} -P cmake/FetchLibTorch.cmake
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_PREFIX_PATH=${{ github.workspace }}/libtorch"
+          "-DPython3_EXECUTABLE=${{ steps.python.outputs.python-path }}"
+          -DDEFORMER_TESTS=ON ${{ matrix.flags }}
+
+      - name: Build native extension and package
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Install CPU reference implementation for tests
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            python -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0
+          else
+            python -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          fi
+          python -m pip install --no-cache-dir 'https://codeload.github.com/facebookresearch/DeFormer/tar.gz/277ff0b0243580b3bc82817cbb7889243986b5fd#sha256=310920dbc3012c0667498635a72c7623688363a10a0364771d9149cfc06d7d2f'
+
+      - name: Compare native CPU inference with DeFormer
+        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Load the packaged extension without the SDK
+        shell: bash
+        run: |
+          cmake -E rm -rf libtorch build/bundle
+          cmake -E rename "build/DeFormer.${{ matrix.suffix || 'mext' }}" "build/$PACKAGE"
+          python -I tests/package.py "build/$PACKAGE" "${{ matrix.target }}"
+
+      - name: Upload Audacity extension
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: build/${{ env.PACKAGE }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

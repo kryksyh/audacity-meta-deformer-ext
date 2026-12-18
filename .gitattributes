@@ -1,0 +1,4 @@
+* text=auto eol=lf
+# Preserve upstream licenses and notices byte for byte.
+LICENSES/* -text -whitespace
+torch-notices/* -text -whitespace
