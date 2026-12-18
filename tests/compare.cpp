@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 using Samples = std::vector<float>;
