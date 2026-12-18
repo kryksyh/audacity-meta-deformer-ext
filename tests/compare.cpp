@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <fstream>
+#include <future>
 #include <initializer_list>
 #include <iostream>
 #include <stdexcept>
@@ -67,7 +68,10 @@ try {
             output.emplace_back(frames);
         }
     }
-    auto job = call("load", { text(argv[1]), number(mask), text(argv[6]) });
+    // Audacity can load the weights and process the first window on different workers.
+    auto job = std::async(std::launch::async, [&] {
+        return call("load", { text(argv[1]), number(mask), text(argv[6]) });
+    }).get();
     size_t pos = 0;
     size_t written = 0;
     bool done = false;

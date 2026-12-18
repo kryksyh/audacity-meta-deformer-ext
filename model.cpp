@@ -1,6 +1,9 @@
 // Native implementation of the DeFormer v1 checkpoint architecture.
 // https://github.com/facebookresearch/DeFormer
 #include "model.h"
+#ifdef DEFORMER_MLX
+#include "mlxnetwork.h"
+#endif
 
 #include <array>
 #include <cmath>
@@ -20,19 +23,13 @@ using std::to_string;
 namespace {
 constexpr int fftSize = 4096;
 constexpr int hop = 1024;
-constexpr int slots = 12;
-constexpr const char* names[slots] = {
+constexpr const char* names[] = {
     "drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar", "wind", "pitched_perc", "keys", "sitar", "sfx", "strings"
 };
 
-// The three released architectures share the same filter bank.
-constexpr double bandRatios[] = { 0.175, 0.392, 0.433 };
-constexpr int strides[] = { 1, 4, 16 };
-constexpr int depths[] = { 3, 2, 1 };
-
 struct Level {
     Tensor skip;
-    std::array<int64_t, 3> bins;
+    std::array<int, 3> bins;
     std::array<int64_t, 3> reduced;
 };
 
@@ -96,9 +93,36 @@ Model::Model(const string& path, const string& backend)
         }
     }
     auto weights = checkpoint.at("model").toGenericDict();
+#ifdef DEFORMER_MLX
+    if (backend == "auto" && m_device.is_mps() && MlxNetwork::available()) {
+        m_mlx = std::make_unique<MlxNetwork>(*this, weights);
+        return;
+    }
+#endif
     for (const auto& item : weights) {
         m_weights.emplace(item.key().toStringRef(), item.value().toTensor().to(m_device, at::kFloat));
     }
+}
+
+Model::~Model() = default;
+
+std::array<int, 3> Model::bandSizes(int bins)
+{
+    const int low = std::ceil(bins * bandRatios[0]);
+    const int mid = std::ceil(bins * (bandRatios[0] + bandRatios[1]));
+    return { low, mid - low, bins - mid };
+}
+
+int Model::padding(int band, int size)
+{
+    const int stride = strides[band];
+    return band == 0 ? 2 : (stride - size % stride) % stride;
+}
+
+Tensor Model::synthesize(const Tensor& packed, const Tensor& window) const
+{
+    auto wave = at::istft(at::view_as_complex(packed), fftSize, hop, fftSize, window, true, true);
+    return wave.narrow(1, 0, m_length);
 }
 
 void Model::checkCancelled() const
@@ -202,6 +226,11 @@ Tensor Model::separate(const Tensor& stereo, const std::vector<int>& stems)
     const auto window = at::ones({ fftSize });
     auto spectrum = at::stft(at::constant_pad_nd(stereo, { 0, padded - m_length }), fftSize, hop, fftSize,
                              window, true, "reflect", true, true, true);
+#ifdef DEFORMER_MLX
+    if (m_mlx) {
+        return m_mlx->separate(spectrum, window, stems);
+    }
+#endif
     const auto times = spectrum.size(2);
     Tensor x = at::view_as_real(spectrum).permute({ 0, 3, 1, 2 }).reshape({ 1, 4, -1, times }).to(m_device);
 
@@ -211,17 +240,14 @@ Tensor Model::separate(const Tensor& stereo, const std::vector<int>& stems)
     for (int i = 0; i < m_levels; ++i) {
         auto& level = levels[i];
         const auto encoder = "encoder." + to_string(i) + ".";
-        const auto bins = x.size(2);
-        const int64_t low = std::ceil(bins * bandRatios[0]);
-        const int64_t mid = std::ceil(bins * (bandRatios[0] + bandRatios[1]));
-        level.bins = { low, mid - low, bins - mid };
+        level.bins = bandSizes(x.size(2));
         std::vector<Tensor> bands;
         int64_t start = 0;
         for (int j = 0; j < 3; ++j) {
             const string conv = encoder + "band_convs." + to_string(j);
             const int stride = strides[j];
-            const int64_t size = level.bins[j];
-            const int64_t pad = j == 0 ? 2 : (stride - size % stride) % stride;
+            const int size = level.bins[j];
+            const int pad = padding(j, size);
             auto data = at::constant_pad_nd(x.narrow(2, start, size), { 0, 0, pad / 2, pad - pad / 2 });
             auto filtered = at::conv2d(data, param(conv + ".weight"), param(conv + ".bias"), { stride, 1 });
             level.reduced[j] = filtered.size(2);
@@ -287,8 +313,7 @@ Tensor Model::separate(const Tensor& stereo, const std::vector<int>& stems)
             decoded = at::cat(bands, 2);
         }
         auto packed = decoded.cpu().reshape({ 2, 2, -1, times }).permute({ 0, 2, 3, 1 }).contiguous();
-        auto wave = at::istft(at::view_as_complex(packed), fftSize, hop, fftSize, window, true, true);
-        output.push_back(wave.narrow(1, 0, m_length));
+        output.push_back(synthesize(packed, window));
         progress = (2 * m_blocks + output.size()) / work;
     }
     return at::stack(output);

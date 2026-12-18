@@ -15,6 +15,7 @@ function parameters() {
         { id: "checkpoint", name: "DeFormer checkpoint", type: "file", defaultValue: "",
           description: "Select a trusted DeFormer v1 .pt file from facebook/DeFormer." },
         { id: "device", name: "Processor", type: "enum", defaultValue: "auto",
+          description: "On Apple Silicon, Automatic uses MLX (FP16). GPU uses LibTorch (FP32).",
           choices: [{ token: "auto", name: "Automatic" }, { token: "gpu", name: "GPU" },
                     { token: "cpu", name: "CPU" }] }
     ].concat(stems.map(function(stem) {

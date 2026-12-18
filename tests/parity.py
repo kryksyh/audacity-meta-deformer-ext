@@ -39,7 +39,13 @@ def compare(args, directory, path, channels, frames, mask):
     actual = np.fromfile(output, np.float32).reshape(expected.shape)
     error = np.max(np.abs(actual - expected))
     print(f"{channels} channels, {frames} frames, {len(selected)} stems: max absolute error {error:.3g}")
-    np.testing.assert_allclose(actual, expected, rtol=2e-4, atol=1e-5, equal_nan=False)
+    if args.device == "auto" and torch.backends.mps.is_available():
+        # MLX uses FP16. Check the peak sample error and the relative RMS error.
+        relative = np.linalg.norm(actual - expected) / np.linalg.norm(expected)
+        print(f"Relative RMS error {relative:.3g}")
+        assert error < 0.002 and relative < 0.005
+    else:
+        np.testing.assert_allclose(actual, expected, rtol=2e-4, atol=1e-5, equal_nan=False)
 
 
 def main():

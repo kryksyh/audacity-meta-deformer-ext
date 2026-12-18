@@ -56,6 +56,9 @@ def main():
     with ZipFile(archive) as bundle:
         names = set(bundle.namelist())
         assert {"manifest.json", "effect.js", "torch/LICENSE", "torch/NOTICE"} <= names
+        if system == "macos" and arch == "arm64":
+            assert {"LICENSES/MLX.txt", "LICENSES/metal-cpp.txt", "torch/NOTICE-2.15"} <= names
+            assert {f"{native}/libmlx.dylib", f"{native}/mlx.metallib"} <= names
         effect, = json.loads(bundle.read("manifest.json"))["contributes"]["audacity.effects"]
         assert effect["script"] == "effect.js"
         assert all("python" not in name and not name.endswith((".pt", ".py", ".pth")) for name in names)

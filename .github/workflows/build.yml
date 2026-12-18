@@ -25,7 +25,7 @@ jobs:
             runner: ubuntu-24.04
           - target: macos-arm64-mps
             runner: macos-15
-            flags: -DCMAKE_OSX_ARCHITECTURES=arm64
+            flags: -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
           - target: windows-x86_64-cpu
             runner: windows-2022
             flags: -A x64
@@ -50,7 +50,7 @@ jobs:
       - name: Test Audacity edit and cancellation
         run: node --test tests/effect.test.cjs
 
-      - name: Download and verify LibTorch
+      - name: Download and verify native libraries
         run: cmake -DSDK=${{ matrix.target }} -P cmake/FetchLibTorch.cmake
 
       - name: Configure
@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            python -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0
+            python -m pip install --no-cache-dir torch==2.15.0 torchaudio==2.11.1
           else
             python -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           fi
