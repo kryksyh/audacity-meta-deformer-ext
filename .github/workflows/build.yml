@@ -61,7 +61,8 @@ jobs:
           -DDEFORMER_TESTS=ON ${{ matrix.flags }}
 
       - name: Build native extension and package
-        run: cmake --build build --config Release --parallel 2
+        shell: bash
+        run: bash .github/check.sh cmake --build build --config Release --parallel 2
 
       - name: Install CPU reference implementation for tests
         shell: bash
@@ -74,14 +75,15 @@ jobs:
           python -m pip install --no-cache-dir 'https://codeload.github.com/facebookresearch/DeFormer/tar.gz/277ff0b0243580b3bc82817cbb7889243986b5fd#sha256=310920dbc3012c0667498635a72c7623688363a10a0364771d9149cfc06d7d2f'
 
       - name: Compare native CPU inference with DeFormer
-        run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+        shell: bash
+        run: bash .github/check.sh ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Load the packaged extension without the SDK
         shell: bash
         run: |
           cmake -E rm -rf libtorch build/bundle
           cmake -E rename "build/DeFormer.${{ matrix.suffix || 'mext' }}" "build/$PACKAGE"
-          python -I tests/package.py "build/$PACKAGE" "${{ matrix.target }}"
+          bash .github/check.sh python -I tests/package.py "build/$PACKAGE" "${{ matrix.target }}"
 
       - name: Upload Audacity extension
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
